@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SAP Full Log Viewer</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body style="height: 100vh; overflow: hidden; display: flex; flex-direction: column;">
+    <header class="top-nav">
+        <div class="brand">
+            <div class="logo">SAP</div>
+            <div>
+                <h1>System Event Monitor</h1>
+                <p>Dedicated historical log stream</p>
+            </div>
+        </div>
+        <div class="actions">
+            <a href="/" class="btn btn-primary" style="text-decoration:none;">Back to Dashboard</a>
+        </div>
+    </header>
+
+    <div class="section-card" style="margin: 20px; flex-grow: 1; display: flex; flex-direction: column;">
+        <div class="section-header">
+            <h3>Full SAP Log Stream</h3>
+        </div>
+        <div class="log-stream full-page-logs" id="log-stream" style="flex-grow: 1; max-height: none;"></div>
+    </div>
+    
+    <script src="/static/script.js"></script>
+</body>
+</html>

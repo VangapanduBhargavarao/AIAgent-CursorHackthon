@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AIOps Self-Healing Agent — SOC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet" />
+    <style>
+        :root {
+            --c-bg:        #050811;
+            --c-panel:     #0b1020;
+            --c-panel-2:   #0f1530;
+            --c-border:    #1f2a4a;
+            --c-text:      #d6e4ff;
+            --c-muted:     #6b7ba8;
+            --c-cyan:      #22d3ee;
+            --c-green:     #34d399;
+            --c-amber:     #f59e0b;
+            --c-red:       #ef4444;
+            --c-violet:    #a78bfa;
+        }
+        html, body { background: var(--c-bg); color: var(--c-text); }
+        body {
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            background-image:
+                radial-gradient(1200px 600px at 80% -10%, rgba(34,211,238,0.08), transparent 60%),
+                radial-gradient(900px 500px at -10% 110%, rgba(167,139,250,0.08), transparent 60%),
+                linear-gradient(180deg, #050811 0%, #060a18 100%);
+            min-height: 100vh;
+        }
+        .font-display { font-family: 'Orbitron', sans-serif; letter-spacing: 0.08em; }
+        .panel {
+            background: linear-gradient(180deg, rgba(15,21,48,0.85) 0%, rgba(11,16,32,0.85) 100%);
+            border: 1px solid var(--c-border);
+            backdrop-filter: blur(8px);
+        }
+        .panel-glow { box-shadow: 0 0 0 1px rgba(34,211,238,0.08), 0 8px 30px rgba(0,0,0,0.5); }
+        .scan-lines::before {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+            background: repeating-linear-gradient(
+                to bottom, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px,
+                transparent 1px, transparent 3px);
+            mix-blend-mode: overlay; opacity: 0.4;
+        }
+        .dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+        .dot-idle    { background: #34d399; box-shadow: 0 0 12px #34d39988; }
+        .dot-analyze { background: #f59e0b; box-shadow: 0 0 14px #f59e0b; animation: pulse 1.1s infinite; }
+        .dot-fixing  { background: #22d3ee; box-shadow: 0 0 14px #22d3ee; animation: pulse 0.9s infinite; }
+        .dot-error   { background: #ef4444; box-shadow: 0 0 14px #ef4444; animation: pulse 0.7s infinite; }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1);   opacity: 1; }
+            50%      { transform: scale(1.4); opacity: 0.55; }
+        }
+
+        .badge { padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; }
+        .badge-error   { background: rgba(239,68,68,0.15);  color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+        .badge-warning { background: rgba(245,158,11,0.15); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
+        .badge-info    { background: rgba(34,211,238,0.15); color: #67e8f9; border: 1px solid rgba(34,211,238,0.4); }
+        .badge-success { background: rgba(52,211,153,0.15); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.4); }
+        .badge-agent   { background: rgba(167,139,250,0.15); color: #c4b5fd; border: 1px solid rgba(167,139,250,0.4); }
+
+        .card-error   { border-left: 3px solid #ef4444; }
+        .card-warning { border-left: 3px solid #f59e0b; }
+        .card-info    { border-left: 3px solid #22d3ee; }
+        .card-success { border-left: 3px solid #34d399; }
+        .card-agent   { border-left: 3px solid #a78bfa; }
+
+        .json-key   { color: #67e8f9; }
+        .json-str   { color: #6ee7b7; }
+        .json-num   { color: #fcd34d; }
+        .json-null  { color: #9ca3af; }
+
+        .spinner {
+            width: 18px; height: 18px; border-radius: 999px;
+            border: 2px solid rgba(34,211,238,0.25); border-top-color: #22d3ee;
+            animation: spin 0.9s linear infinite; display: inline-block; vertical-align: middle;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .stream-card {
+            background: linear-gradient(180deg, rgba(15,21,48,0.85), rgba(11,16,32,0.85));
+            border: 1px solid var(--c-border);
+            border-radius: 10px; padding: 14px;
+        }
+        .stream-card.analyzing { border-color: rgba(245,158,11,0.5); box-shadow: 0 0 20px rgba(245,158,11,0.15); }
+        .stream-card.fixing    { border-color: rgba(34,211,238,0.55); box-shadow: 0 0 20px rgba(34,211,238,0.18); }
+        .stream-card.complete  { border-color: rgba(52,211,153,0.55); box-shadow: 0 0 20px rgba(52,211,153,0.15); }
+        .stream-card.error     { border-color: rgba(239,68,68,0.55);  box-shadow: 0 0 20px rgba(239,68,68,0.18); }
+        .stream-card.skipped   { border-color: rgba(167,139,250,0.5); }
+
+        .pill {
+            font-size: 10px; padding: 2px 8px; border-radius: 999px;
+            background: rgba(255,255,255,0.04); border: 1px solid var(--c-border); color: var(--c-muted);
+            letter-spacing: 0.08em;
+        }
+        .ticker { font-variant-numeric: tabular-nums; }
+
+        .scroller { overflow-y: auto; scroll-behavior: smooth; }
+        .scroller::-webkit-scrollbar { width: 8px; }
+        .scroller::-webkit-scrollbar-thumb { background: #1c2748; border-radius: 4px; }
+        .scroller::-webkit-scrollbar-track { background: transparent; }
+
+        .glow-cyan { text-shadow: 0 0 8px rgba(34,211,238,0.55); }
+        .glow-amber { text-shadow: 0 0 8px rgba(245,158,11,0.55); }
+        .glow-green { text-shadow: 0 0 8px rgba(52,211,153,0.5); }
+        .glow-red   { text-shadow: 0 0 8px rgba(239,68,68,0.55); }
+
+        .grid-bg {
+            background-image:
+                linear-gradient(rgba(34,211,238,0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(34,211,238,0.06) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* ---------- Stage strip ---------- */
+        .stage-strip {
+            display: flex; align-items: center; flex-wrap: wrap;
+            gap: 6px 4px; margin-top: 10px;
+            padding: 8px 10px;
+            background: rgba(0,0,0,0.35);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 8px;
+        }
+        .stage-cell {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 2px 6px;
+        }
+        .stage-dot {
+            width: 8px; height: 8px; border-radius: 999px; display: inline-block;
+            transition: all 0.2s ease;
+        }
+        .stage-pending { background: #1f2a4a; }
+        .stage-pending-text { color: #4b5876; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+        .stage-active {
+            background: #f59e0b;
+            box-shadow: 0 0 10px #f59e0b, 0 0 4px #f59e0b inset;
+            animation: pulse 1.0s infinite;
+        }
+        .stage-active-text {
+            color: #fcd34d; font-size: 10px; letter-spacing: 0.1em;
+            text-transform: uppercase; font-weight: 700;
+            text-shadow: 0 0 6px rgba(245,158,11,0.6);
+        }
+        .stage-done {
+            background: #34d399;
+            box-shadow: 0 0 8px #34d39988;
+        }
+        .stage-done-text {
+            color: #6ee7b7; font-size: 10px; letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+        .stage-arrow {
+            color: #1f2a4a; font-size: 11px; padding: 0 2px;
+            transition: color 0.2s ease;
+        }
+        .stage-arrow.on { color: #34d399; text-shadow: 0 0 6px #34d39955; }
+
+        .stream-card.fixing .stage-active {
+            background: #22d3ee;
+            box-shadow: 0 0 10px #22d3ee, 0 0 4px #22d3ee inset;
+        }
+        .stream-card.fixing .stage-active-text {
+            color: #67e8f9;
+            text-shadow: 0 0 6px rgba(34,211,238,0.6);
+        }
+    </style>
+</head>
+<body class="grid-bg">
+    <div class="max-w-[1600px] mx-auto px-6 py-5">
+
+        <!-- ============== HEADER ============== -->
+        <header class="panel panel-glow rounded-xl p-5 mb-5 relative overflow-hidden scan-lines">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-lg flex items-center justify-center"
+                         style="background:linear-gradient(135deg,#0e7490,#7c3aed);box-shadow:0 0 24px rgba(34,211,238,0.4);">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2L4 6v6c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V6l-8-4z"/>
+                            <path d="M9 12l2 2 4-4"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="text-xs text-cyan-300 tracking-[0.4em]">// AIOPS / SOC</div>
+                        <h1 class="font-display text-2xl text-white glow-cyan">SELF-HEALING AGENT</h1>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3 flex-wrap">
+                    <span id="sim-pill"   class="pill">SIM: …</span>
+                    <span id="llm-pill"   class="pill">LLM: …</span>
+                    <span id="model-pill" class="pill">MODEL: …</span>
+                    <span id="clock"      class="pill"></span>
+                    <button id="clear-btn" class="pill hover:bg-white/10 transition cursor-pointer"
+                            title="Clear resolution stream">CLEAR ▾</button>
+                </div>
+            </div>
+
+            <!-- LIVE STATUS BAR -->
+            <div id="status-bar" class="mt-5 rounded-lg p-4 border transition-all duration-300"
+                 style="border-color: var(--c-border); background: rgba(8,12,28,0.7);">
+                <div class="flex items-center gap-4 flex-wrap">
+                    <span id="status-dot" class="dot dot-idle"></span>
+                    <div class="flex-1 min-w-[260px]">
+                        <div class="flex items-center gap-3">
+                            <span id="status-label" class="font-display text-lg glow-green">IDLE</span>
+                            <span id="status-sub"   class="text-xs text-slate-400 uppercase tracking-widest">awaiting telemetry</span>
+                        </div>
+                        <div id="status-message" class="text-sm text-slate-300 mt-1 truncate">All systems nominal.</div>
+                    </div>
+                    <div class="flex gap-6 items-center text-center">
+                        <div>
+                            <div class="text-[10px] text-slate-500 tracking-widest">ANALYZED</div>
+                            <div id="stat-analyzed" class="text-2xl font-bold ticker text-cyan-300">0</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-500 tracking-widest">FIXED</div>
+                            <div id="stat-fixed"    class="text-2xl font-bold ticker text-emerald-400">0</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-500 tracking-widest">ERRORS</div>
+                            <div id="stat-errors"   class="text-2xl font-bold ticker text-rose-400">0</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-500 tracking-widest">SKIPPED</div>
+                            <div id="stat-skipped"  class="text-2xl font-bold ticker text-violet-300">0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ============== TWO-COLUMN GRID ============== -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+            <!-- LEFT: LIVE LOG STREAM -->
+            <section class="panel panel-glow rounded-xl flex flex-col" style="height: calc(100vh - 220px);">
+                <div class="flex items-center justify-between px-5 py-3 border-b" style="border-color:var(--c-border);">
+                    <div class="flex items-center gap-2">
+                        <span class="dot dot-idle"></span>
+                        <h2 class="font-display text-sm text-slate-200">LIVE LOG STREAM</h2>
+                        <span class="pill" id="log-count">0 EVENTS</span>
+                    </div>
+                    <span class="text-[10px] text-slate-500">SAP SIM :: 127.0.0.1:5000</span>
+                </div>
+                <div id="log-list" class="scroller flex-1 p-4 space-y-3"></div>
+            </section>
+
+            <!-- RIGHT: AI RESOLUTION STREAM -->
+            <section class="panel panel-glow rounded-xl flex flex-col" style="height: calc(100vh - 220px);">
+                <div class="flex items-center justify-between px-5 py-3 border-b" style="border-color:var(--c-border);">
+                    <div class="flex items-center gap-2">
+                        <span class="dot dot-fixing"></span>
+                        <h2 class="font-display text-sm text-slate-200">AI RESOLUTION STREAM</h2>
+                        <span class="pill" id="rca-count">0 RCA</span>
+                    </div>
+                    <span class="text-[10px] text-slate-500">AGENT :: 127.0.0.1:5001</span>
+                </div>
+                <div id="rca-list" class="scroller flex-1 p-4 space-y-3">
+                    <div id="rca-empty" class="text-center text-slate-500 mt-8">
+                        <div class="font-display text-sm tracking-widest mb-1">// STANDING BY</div>
+                        <div class="text-xs">Awaiting WARNING / ERROR events from the simulation.</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <footer class="text-center text-[11px] text-slate-600 mt-4 tracking-widest">
+            // AIOPS SELF-HEALING AGENT v1.0 • POLLING <span id="poll-int">2</span>s • LLM-DRIVEN ROOT CAUSE ANALYSIS //
+        </footer>
+    </div>
+
+<script>
+const STATUS_URL = "/api/agent/status";
+const LOGS_URL   = "/api/agent/logs";
+const CLEAR_URL  = "/api/agent/clear";
+
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => String(s ?? "")
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;").replace(/'/g,"&#039;");
+
+function severityClass(sev) {
+    sev = (sev||"").toUpperCase();
+    if (sev === "ERROR")   return { card: "card-error",   badge: "badge-error" };
+    if (sev === "WARNING") return { card: "card-warning", badge: "badge-warning" };
+    if (sev === "SUCCESS") return { card: "card-success", badge: "badge-success" };
+    if (sev === "INFO")    return { card: "card-info",    badge: "badge-info" };
+    return { card: "card-info", badge: "badge-info" };
+}
+function categoryClass(cat) {
+    if ((cat||"").toUpperCase() === "AGENT") return { card: "card-agent", badge: "badge-agent" };
+    return null;
+}
+
+function syntaxJSON(obj) {
+    const json = JSON.stringify(obj, null, 2);
+    return escapeHtml(json)
+        .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="json-key">$1</span>$2')
+        .replace(/:\s*(&quot;.*?&quot;)/g, ': <span class="json-str">$1</span>')
+        .replace(/:\s*(-?\d+(?:\.\d+)?)/g, ': <span class="json-num">$1</span>')
+        .replace(/:\s*(true|false|null)/g, ': <span class="json-null">$1</span>');
+}
+
+function fmtTime(iso) {
+    if (!iso) return "";
+    try {
+        const d = new Date(iso);
+        return d.toLocaleTimeString("en-GB", { hour12: false });
+    } catch { return iso; }
+}
+
+// ----------------- STATUS BAR ------------------
+function applyStatus(s) {
+    const dot   = $("status-dot");
+    const label = $("status-label");
+    const sub   = $("status-sub");
+    const msg   = $("status-message");
+    const bar   = $("status-bar");
+
+    label.classList.remove("glow-green","glow-amber","glow-red","glow-cyan");
+    dot.className = "dot";
+
+    const status = (s.status || "IDLE").toUpperCase();
+    if (status === "IDLE") {
+        dot.classList.add("dot-idle");
+        label.textContent = "IDLE"; label.classList.add("glow-green");
+        sub.textContent = "awaiting telemetry";
+        msg.textContent = s.sim_reachable
+            ? "All systems nominal. Watching simulation for new WARNING/ERROR events."
+            : "Simulation unreachable — verify app.py is running on :5000.";
+        bar.style.borderColor = "var(--c-border)";
+    } else if (status === "ANALYZING") {
+        dot.classList.add("dot-analyze");
+        label.textContent = "ANALYZING"; label.classList.add("glow-amber");
+        sub.textContent = "calling LLM for root cause";
+        msg.textContent = s.current_message || "Examining log…";
+        bar.style.borderColor = "rgba(245,158,11,0.6)";
+    } else if (status === "FIXING") {
+        dot.classList.add("dot-fixing");
+        label.textContent = "FIXING"; label.classList.add("glow-cyan");
+        sub.textContent = "applying remediation";
+        msg.textContent = s.current_message || "Dispatching fix to simulation…";
+        bar.style.borderColor = "rgba(34,211,238,0.6)";
+    } else {
+        dot.classList.add("dot-error");
+        label.textContent = status; label.classList.add("glow-red");
+        sub.textContent = "agent error";
+        msg.textContent = s.current_message || "See resolution stream for details.";
+        bar.style.borderColor = "rgba(239,68,68,0.6)";
+    }
+
+    $("stat-analyzed").textContent = s.stats?.analyzed ?? 0;
+    $("stat-fixed").textContent    = s.stats?.fixed    ?? 0;
+    $("stat-errors").textContent   = s.stats?.errors   ?? 0;
+    $("stat-skipped").textContent  = s.stats?.skipped  ?? 0;
+
+    $("sim-pill").textContent   = "SIM: " + (s.sim_reachable ? "ONLINE" : "OFFLINE");
+    $("sim-pill").style.color   = s.sim_reachable ? "#6ee7b7" : "#fca5a5";
+
+    const provShort = s.llm_provider_short || (s.llm_provider || "HEURISTIC").toUpperCase();
+    $("llm-pill").textContent   = "LLM: " + (s.llm_configured ? provShort : "FALLBACK");
+    $("llm-pill").style.color   = s.llm_configured ? "#67e8f9" : "#fcd34d";
+    $("model-pill").textContent = "MODEL: " + (s.llm_model || "n/a").toUpperCase();
+    $("poll-int").textContent   = s.poll_interval ?? 2;
+}
+
+// ----------------- LOG STREAM ------------------
+function renderLogs(logs) {
+    const list = $("log-list");
+    $("log-count").textContent = logs.length + " EVENTS";
+    if (!logs.length) {
+        list.innerHTML = `<div class="text-center text-slate-500 mt-8 text-xs">// no telemetry yet //</div>`;
+        return;
+    }
+    const top = logs.slice(0, 60);
+    const html = top.map(l => {
+        const sev = severityClass(l.severity);
+        const cat = categoryClass(l.category);
+        const cardCls  = cat?.card  || sev.card;
+        const badgeCls = cat?.badge || sev.badge;
+        return `
+            <div class="panel rounded-lg p-3 ${cardCls}">
+                <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="badge ${badgeCls}">${escapeHtml(l.severity || "INFO")}</span>
+                        <span class="badge badge-info">${escapeHtml(l.category || "—")}</span>
+                        <span class="text-[11px] text-slate-400">${escapeHtml(l.entity_id || "—")}</span>
+                    </div>
+                    <span class="text-[10px] text-slate-500">${fmtTime(l.timestamp)} · ${escapeHtml(l.log_id || "")}</span>
+                </div>
+                <pre class="text-[11px] leading-relaxed whitespace-pre-wrap">${syntaxJSON({
+                    timestamp: l.timestamp,
+                    log_id:    l.log_id,
+                    category:  l.category,
+                    severity:  l.severity,
+                    entity_id: l.entity_id,
+                    agent_status: l.agent_status,
+                    message:   l.message
+                })}</pre>
+            </div>`;
+    }).join("");
+    list.innerHTML = html;
+}
+
+// ----------------- RCA STREAM ------------------
+function rcaPhaseClass(phase) {
+    const p = (phase || "").toUpperCase();
+    if (p === "ANALYZING") return "analyzing";
+    if (p === "FIXING")    return "fixing";
+    if (p === "COMPLETE")  return "complete";
+    if (p === "SKIPPED")   return "skipped";
+    return "error";
+}
+
+const STAGE_LIST = [
+    { code: "DETECT",   label: "Detect"   },
+    { code: "QUERY",    label: "Query"    },
+    { code: "PARSE",    label: "Parse"    },
+    { code: "DISPATCH", label: "Dispatch" },
+    { code: "VERIFY",   label: "Verify"   },
+];
+
+function renderStageStrip(activeIdx, phase) {
+    const isLive = (phase === "ANALYZING" || phase === "FIXING");
+    const cells = STAGE_LIST.map((st, i) => {
+        let dotCls = "stage-dot stage-pending";
+        let txtCls = "stage-pending-text";
+        if (i < activeIdx)            { dotCls = "stage-dot stage-done";   txtCls = "stage-done-text"; }
+        else if (i === activeIdx) {
+            if (isLive) { dotCls = "stage-dot stage-active"; txtCls = "stage-active-text"; }
+            else        { dotCls = "stage-dot stage-done";   txtCls = "stage-done-text"; }
+        }
+        const arrow = i < STAGE_LIST.length - 1
+            ? `<span class="stage-arrow ${i < activeIdx ? 'on' : ''}">→</span>`
+            : '';
+        return `
+            <span class="stage-cell">
+                <span class="${dotCls}"></span>
+                <span class="${txtCls}">${escapeHtml(st.label)}</span>
+            </span>${arrow}`;
+    }).join("");
+    return `<div class="stage-strip">${cells}</div>`;
+}
+
+function renderRcaCard(ev) {
+    const phase = (ev.phase || "ANALYZING").toUpperCase();
+    const cls   = rcaPhaseClass(phase);
+    const log   = ev.log || {};
+    const rca   = ev.rca || {};
+    const fix   = ev.fix_result || {};
+
+    const stageIdx = typeof ev.stage_index === "number"
+        ? ev.stage_index
+        : (phase === "FIXING" ? 3 : phase === "COMPLETE" || phase === "SKIPPED" ? 5 : 0);
+    const stageMsg = ev.stage_msg || "";
+    const provider = (ev.provider || "LLM").toUpperCase();
+
+    const stageStrip = renderStageStrip(Math.min(stageIdx, STAGE_LIST.length - 1), phase);
+
+    let body = "";
+    if (phase === "ANALYZING") {
+        body = `
+            ${stageStrip}
+            <div class="flex items-start gap-3 mt-3">
+                <span class="spinner mt-1"></span>
+                <div>
+                    <div class="text-sm text-amber-200 font-bold">${escapeHtml(stageMsg || 'Analysis in progress…')}</div>
+                    <div class="text-[11px] text-amber-300/70 mt-0.5">stage ${stageIdx + 1} of ${STAGE_LIST.length} · ${escapeHtml(provider)}</div>
+                </div>
+            </div>
+            ${rca.root_cause ? `
+                <div class="mt-3 text-[10px] text-cyan-300 uppercase tracking-widest">Preliminary Root Cause</div>
+                <div class="text-xs text-slate-200">${escapeHtml(rca.root_cause)}</div>
+            ` : `
+                <div class="mt-3 text-[10px] text-slate-400 uppercase tracking-widest">Payload sent to model</div>
+                <pre class="mt-1 text-[11px] bg-black/40 rounded p-2 whitespace-pre-wrap">${syntaxJSON({
+                    category:  log.category, severity: log.severity,
+                    entity_id: log.entity_id, message: log.message
+                })}</pre>
+            `}`;
+    } else if (phase === "FIXING") {
+        body = `
+            ${stageStrip}
+            <div class="mt-3 text-[10px] text-cyan-300 uppercase tracking-widest">Root Cause</div>
+            <div class="text-sm text-slate-100">${escapeHtml(rca.root_cause || "—")}</div>
+            <div class="mt-2 text-[10px] text-cyan-300 uppercase tracking-widest">Action</div>
+            <div class="text-sm text-slate-100">${escapeHtml(rca.action || "—")}</div>
+            <div class="mt-3 flex items-start gap-3">
+                <span class="spinner mt-1"></span>
+                <div>
+                    <div class="text-sm text-cyan-200 font-bold">${escapeHtml(stageMsg || 'Applying fix…')}</div>
+                    <div class="text-[11px] text-cyan-300/70 mt-0.5">fix_action = <code class="text-cyan-300">${escapeHtml(rca.fix_action || 'none')}</code></div>
+                </div>
+            </div>`;
+    } else if (phase === "COMPLETE") {
+        body = `
+            ${stageStrip}
+            <div class="mt-3 text-[10px] text-emerald-300 uppercase tracking-widest">Root Cause</div>
+            <div class="text-sm text-slate-100">${escapeHtml(rca.root_cause || "—")}</div>
+            <div class="mt-2 text-[10px] text-emerald-300 uppercase tracking-widest">Action Taken</div>
+            <div class="text-sm text-slate-100">${escapeHtml(rca.action || "—")}</div>
+            <div class="mt-3 flex flex-wrap gap-2">
+                <span class="pill" style="color:#6ee7b7">FIX: ${escapeHtml(rca.fix_action || 'none')}</span>
+                <span class="pill" style="color:#67e8f9">VIA: ${escapeHtml((ev.rca_source || 'fallback').toUpperCase())}</span>
+                <span class="pill" style="color:#fcd34d">CONF: ${escapeHtml(((rca.confidence ?? 0) * 100).toFixed(0))}%</span>
+                <span class="pill" style="color:#a7f3d0">STATUS: RESOLVED</span>
+            </div>
+            <details class="mt-3">
+                <summary class="text-[11px] text-slate-400 cursor-pointer hover:text-slate-200">simulation response</summary>
+                <pre class="mt-2 text-[11px] bg-black/40 rounded p-2 whitespace-pre-wrap">${syntaxJSON(fix)}</pre>
+            </details>`;
+    } else if (phase === "SKIPPED") {
+        body = `
+            ${stageStrip}
+            <div class="mt-3 text-sm text-violet-200">Skipped — ${escapeHtml(fix.reason || 'no actionable fix mapping.')}</div>
+            ${rca.root_cause ? `
+                <div class="mt-2 text-[10px] text-violet-300 uppercase tracking-widest">Root Cause</div>
+                <div class="text-sm text-slate-100">${escapeHtml(rca.root_cause)}</div>` : ""}`;
+    } else {
+        body = `
+            ${stageStrip}
+            <div class="mt-3 text-sm text-rose-300">${escapeHtml(ev.error || stageMsg || 'Unknown error.')}</div>
+            ${rca.root_cause ? `
+                <div class="mt-2 text-[10px] text-rose-300 uppercase tracking-widest">Last RCA</div>
+                <div class="text-sm text-slate-100">${escapeHtml(rca.root_cause)}</div>` : ""}
+            <details class="mt-3">
+                <summary class="text-[11px] text-slate-400 cursor-pointer">fix attempt</summary>
+                <pre class="mt-2 text-[11px] bg-black/40 rounded p-2 whitespace-pre-wrap">${syntaxJSON(fix)}</pre>
+            </details>`;
+    }
+
+    return `
+        <div class="stream-card ${cls}" data-id="${escapeHtml(ev.id)}">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="badge ${severityClass(log.severity).badge}">${escapeHtml(log.severity || '—')}</span>
+                    <span class="badge badge-info">${escapeHtml(log.category || '—')}</span>
+                    <span class="text-sm font-bold text-slate-100">${escapeHtml(log.entity_id || '—')}</span>
+                    <span class="pill">${escapeHtml(phase)}</span>
+                </div>
+                <div class="text-[10px] text-slate-500">
+                    ${fmtTime(ev.started_at)}${ev.finished_at ? ' → ' + fmtTime(ev.finished_at) : ''} · ${escapeHtml(ev.id)}
+                </div>
+            </div>
+            <div class="mt-2 text-xs text-slate-300 truncate" title="${escapeHtml(log.message || '')}">
+                ${escapeHtml(log.message || '')}
+            </div>
+            ${body}
+        </div>`;
+}
+
+function renderRca(events) {
+    $("rca-count").textContent = events.length + " RCA";
+    const list = $("rca-list");
+    if (!events.length) {
+        list.innerHTML = `
+            <div class="text-center text-slate-500 mt-8">
+                <div class="font-display text-sm tracking-widest mb-1">// STANDING BY</div>
+                <div class="text-xs">Awaiting WARNING / ERROR events from the simulation.</div>
+            </div>`;
+        return;
+    }
+    list.innerHTML = events.map(renderRcaCard).join("");
+}
+
+// ------------------- POLLING -------------------
+async function tickStatus() {
+    try {
+        const r = await fetch(STATUS_URL, { cache: "no-store" });
+        if (!r.ok) throw new Error("status http " + r.status);
+        const s = await r.json();
+        applyStatus(s);
+        renderRca(s.events || []);
+    } catch (e) {
+        $("status-message").textContent = "Agent unreachable — is agent.py running on :5001?";
+        $("status-label").textContent = "OFFLINE";
+        $("status-dot").className = "dot dot-error";
+    }
+}
+async function tickLogs() {
+    try {
+        const r = await fetch(LOGS_URL, { cache: "no-store" });
+        if (!r.ok) throw new Error("logs http " + r.status);
+        const data = await r.json();
+        if (Array.isArray(data)) {
+            data.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+            renderLogs(data);
+        }
+    } catch (e) { /* silent — keep prior render */ }
+}
+
+function tickClock() {
+    const now = new Date();
+    $("clock").textContent = "UTC " + now.toISOString().slice(11, 19);
+}
+
+$("clear-btn").addEventListener("click", async () => {
+    try { await fetch(CLEAR_URL, { method: "POST" }); } catch {}
+    tickStatus();
+});
+
+setInterval(tickStatus, 1500);
+setInterval(tickLogs,   2000);
+setInterval(tickClock,  1000);
+tickStatus(); tickLogs(); tickClock();
+</script>
+</body>
+</html>

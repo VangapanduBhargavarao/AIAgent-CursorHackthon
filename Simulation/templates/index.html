@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Operations Agent Simulator</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="top-nav">
+        <div class="brand">
+            <div class="logo">SAP</div>
+            <div>
+                <h1>AI Operations Agent Simulator</h1>
+                <p>Autonomous monitoring & remediation - Fiori workspace</p>
+            </div>
+        </div>
+        <div class="actions">
+            <a href="/logs" class="btn" style="text-decoration:none; margin-right:15px; background:#2b3e50; color:white; border:none;">Open Full Logs</a>
+            <span class="badge badge-light">Auto: OFF</span>
+            <button class="btn btn-primary">Run Agent</button>
+        </div>
+    </header>
+
+    <div class="dashboard-layout">
+        <div class="main-content">
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-icon text-red">📈</div>
+                    <div>
+                        <h4>FAILED JOBS</h4><h2><span id="kpi-jobs">0</span></h2>
+                        <p>5 jobs monitored</p>
+                    </div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-icon text-orange">🔒</div>
+                    <div>
+                        <h4>LOCKED USERS</h4><h2><span id="kpi-users">0</span></h2>
+                        <p>3 admin - 0 failed</p>
+                    </div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-icon text-green">💾</div>
+                    <div>
+                        <h4>DISK HOTSPOTS</h4><h2><span id="kpi-disk">0</span></h2>
+                        <p>Threshold > 75% on mounts</p>
+                    </div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-icon text-orange">🛡️</div>
+                    <div>
+                        <h4>CERTS EXPIRING</h4><h2><span id="kpi-certs">0</span></h2>
+                        <p>Within 7 days</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section-card">
+                <div class="section-header"><h3>Batch Jobs</h3></div>
+                <table>
+                    <thead><tr><th>JOB</th><th>STATUS</th><th>RETRIES</th><th>SCHEDULE</th><th>LAST RUN</th><th>ACTIONS</th></tr></thead>
+                    <tbody id="table-jobs"></tbody>
+                </table>
+            </div>
+
+            <div class="section-card">
+                <div class="section-header"><h3>SSL Certificates</h3></div>
+                <table>
+                    <thead><tr><th>COMMON NAME</th><th>ISSUER</th><th>STATUS</th><th>EXPIRES IN</th><th>ACTIONS</th></tr></thead>
+                    <tbody id="table-certs"></tbody>
+                </table>
+            </div>
+
+            <div class="section-card">
+                <div class="section-header"><h3>User Locks</h3></div>
+                <table>
+                    <thead><tr><th>USERNAME</th><th>STATUS</th><th>REASON</th><th>FAILED ATTEMPTS</th><th>ACTIONS</th></tr></thead>
+                    <tbody id="table-users"></tbody>
+                </table>
+            </div>
+
+            <div class="section-card">
+                <div class="section-header"><h3>Disk Usage</h3></div>
+                <table>
+                    <thead><tr><th>MOUNT POINT</th><th>STATUS</th><th style="width:250px">USAGE</th><th>CAPACITY</th><th>ACTIONS</th></tr></thead>
+                    <tbody id="table-disks"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="side-panel section-card">
+            <div class="section-header">
+                <h3>Live SAP Logs</h3>
+                <p>Real-time system events</p>
+            </div>
+            <div class="log-stream" id="log-stream"></div>
+        </div>
+    </div>
+    
+    <script src="/static/script.js"></script>
+</body>
+</html>
